@@ -1,0 +1,10 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Build (serviciile se compilează în Docker, dar în caz că rulezi Maven local)
+target/
+
+# macOS
+.DS_Store

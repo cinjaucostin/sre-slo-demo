@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: payments
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,chaos
+  metrics:
+    tags:
+      # eticheta "application" pe toate metricile, ca să filtrăm per serviciu
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      # bucket-uri exacte pe pragurile de latență folosite în SLO-uri
+      slo:
+        http.server.requests: 100ms,300ms,500ms,1s
+  tracing:
+    sampling:
+      # 100% pentru demo; în producție de obicei 0.05–0.1 (implicit 0.1)
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        # metricile rămân pe Prometheus (pull), nu le trimitem și prin OTLP
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs

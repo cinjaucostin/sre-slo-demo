@@ -1,0 +1,28 @@
+# Sursa de adevăr pentru SLO-urile serviciului payments.
+# Regulile Prometheus se generează din acest fișier cu `make slo`.
+version: "prometheus/v1"
+service: "payments"
+labels:
+  owner: "echipa-payments"
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "99.9% din plăți nu eșuează din vina serverului (5xx)."
+    sli:
+      events:
+        # `or vector(0)`: cât timp nu există nicio eroare, seria SERVER_ERROR lipsește
+        # și raportul ar fi „fără date” în loc de 0.
+        error_query: (sum(rate(http_server_requests_seconds_count{application="payments",uri!~"/actuator.*",outcome="SERVER_ERROR"}[{{.window}}])) or vector(0))
+        total_query: sum(rate(http_server_requests_seconds_count{application="payments",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: PaymentsAvailabilityBudgetBurn
+      labels:
+        category: availability
+      annotations:
+        summary: "payments consumă prea repede error budget-ul de disponibilitate"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning

@@ -1,0 +1,14 @@
+# Reguli scrise de mână, în afara celor generate de Sloth.
+groups:
+  - name: targets
+    rules:
+      # Dacă un serviciu e complet jos, nu mai raportează metrici, deci
+      # SLI-urile calculate din metricile lui nu văd căderea. Alerta pe `up` o vede.
+      - alert: ServiceDown
+        expr: up{job="spring-boot"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} nu mai răspunde la scrape"
+          description: "Prometheus nu poate citi /actuator/prometheus de cel puțin un minut."

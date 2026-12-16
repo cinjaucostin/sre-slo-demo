@@ -1,0 +1,54 @@
+# Sursa de adevăr pentru SLO-urile serviciului orders.
+# Regulile Prometheus se generează din acest fișier cu `make slo`.
+version: "prometheus/v1"
+service: "orders"
+labels:
+  owner: "echipa-orders"
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "99.9% din request-urile către orders nu eșuează din vina serverului (5xx)."
+    sli:
+      events:
+        # `or vector(0)`: cât timp nu există nicio eroare, seria SERVER_ERROR lipsește
+        # și raportul ar fi „fără date” în loc de 0.
+        error_query: (sum(rate(http_server_requests_seconds_count{application="orders",uri!~"/actuator.*",outcome="SERVER_ERROR"}[{{.window}}])) or vector(0))
+        total_query: sum(rate(http_server_requests_seconds_count{application="orders",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: OrdersAvailabilityBudgetBurn
+      labels:
+        category: availability
+      annotations:
+        summary: "orders consumă prea repede error budget-ul de disponibilitate"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning
+
+  - name: "requests-latency"
+    objective: 99
+    description: "99% din request-urile către orders sunt servite în mai puțin de 300ms."
+    sli:
+      events:
+        # „rele” = toate request-urile minus cele sub 300ms (bucket-ul le="0.3")
+        error_query: |
+          (
+            sum(rate(http_server_requests_seconds_count{application="orders",uri!~"/actuator.*"}[{{.window}}]))
+            -
+            sum(rate(http_server_requests_seconds_bucket{application="orders",uri!~"/actuator.*",le="0.3"}[{{.window}}]))
+          )
+        total_query: sum(rate(http_server_requests_seconds_count{application="orders",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: OrdersLatencyBudgetBurn
+      labels:
+        category: latency
+      annotations:
+        summary: "orders consumă prea repede error budget-ul de latență"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning

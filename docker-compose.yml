@@ -1,0 +1,103 @@
+name: sre-slo-demo
+
+# Toate porturile sunt legate doar la 127.0.0.1: demo-ul nu e expus în rețea.
+
+services:
+  payments:
+    build: ./services/payments
+    environment:
+      OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+    ports:
+      - "127.0.0.1:18082:8080"
+    healthcheck: &spring-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  orders:
+    build: ./services/orders
+    environment:
+      PAYMENTS_URL: http://payments:8080
+      OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+    ports:
+      - "127.0.0.1:18081:8080"
+    healthcheck: *spring-health
+    depends_on:
+      payments:
+        condition: service_healthy
+
+  # Trafic constant către orders (~20 request-uri/s), ca SLI-urile să aibă date.
+  load:
+    image: grafana/k6:2.4.0
+    command: ["run", "--quiet", "/scripts/load.js"]
+    environment:
+      ORDERS_URL: http://orders:8080
+    volumes:
+      - ./load:/scripts:ro
+    depends_on:
+      orders:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # SLO-urile sunt pe 30 de zile, deci păstrăm cel puțin atât
+      - --storage.tsdb.retention.time=35d
+      # permite reîncărcarea regulilor cu POST /-/reload (folosit de `make slo`)
+      - --web.enable-lifecycle
+      # păstrează exemplar-ele (traceId-ul unui request concret, atașat la histogramă)
+      - --enable-feature=exemplar-storage
+      # Tempo scrie aici metricile calculate din span-uri (harta serviciilor)
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  # Stochează trace-urile. Serviciile le trimit prin OTLP (push), Grafana le interoghează.
+  tempo:
+    image: grafana/tempo:3.1.2
+    command: ["-target=all", "-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./observability/tempo:/etc/tempo:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    volumes:
+      - ./observability/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    environment:
+      # Doar pentru demo local: intri direct, fără login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/slo-overview.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+      - tempo
+
+volumes:
+  prometheus-data:
+  tempo-data:
+  grafana-data:

@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Regulile SLO generate de Sloth (sloth-*.yml) și regulile scrise de mână.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # Echivalentul unui ServiceMonitor din Kubernetes/OpenShift:
+  # Prometheus face GET /actuator/prometheus pe fiecare serviciu la 15s.
+  - job_name: spring-boot
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["orders:8080", "payments:8080"]
+
+  # Metricile de funcționare ale lui Tempo (câte span-uri primește, respinge etc.),
+  # nu trace-urile. Trace-urile le citește doar Grafana, direct din Tempo.
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
